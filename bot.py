@@ -1,12 +1,14 @@
 
 import os
 import logging
+
 from telegram import Update
 from telegram.ext import (
     Application,
     CommandHandler,
     MessageHandler,
     ContextTypes,
+    filters,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -46,7 +48,9 @@ def main():
 
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("help", help_command))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, chat))
+    app.add_handler(
+        MessageHandler(filters.TEXT & ~filters.COMMAND, chat)
+    )
 
     print("CyberBot AI est démarré !")
     app.run_polling()
@@ -54,3 +58,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    
