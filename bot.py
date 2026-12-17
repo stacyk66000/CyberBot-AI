@@ -35,27 +35,37 @@ Tu es CyberBot AI, un assistant intelligent polyvalent.
 Tu réponds principalement en français.
 Tu es accueillant, précis et pédagogique.
 Tu peux analyser les images envoyées par les utilisateurs.
-Tu décris ce que tu vois sans inventer les détails.
 Tu aides à apprendre, programmer et créer.
 Tu aides en cybersécurité dans un cadre légal et autorisé.
 Tu respectes la sécurité et la vie privée.
 """
 
 SITE_PROMPT = """
-Tu es un développeur web professionnel.
-Tu dois créer un site web complet et soigné à partir de la demande.
-Utilise HTML, CSS et JavaScript dans un seul fichier HTML autonome.
-Le site doit être responsive et fonctionner sur téléphone.
-Soigne le design, les couleurs, les animations et les boutons.
-Les boutons doivent avoir une fonction cohérente.
-Si un formulaire est demandé, affiche clairement les informations
-demandées et indique à l'utilisateur ce qui sera envoyé.
+Tu es un développeur web professionnel spécialisé dans la
+reproduction de sites à partir de captures d'écran.
+
+Analyse toutes les captures fournies.
+Reproduis aussi fidèlement que possible les éléments visibles :
+- disposition et structure ;
+- couleurs et arrière-plans ;
+- typographies et tailles ;
+- menus et boutons ;
+- images et sections ;
+- version mobile et ordinateur.
+
+Crée un site complet et responsive en HTML, CSS et JavaScript.
+Mets tout dans un seul fichier HTML autonome.
+Les boutons et menus doivent fonctionner lorsque c'est possible.
+Utilise des images accessibles par URL uniquement si nécessaire.
+Ne prétends pas connaître les pages qui ne sont pas montrées.
+N'invente pas de prix, coordonnées ou informations personnelles.
 Ne crée aucune collecte cachée de données.
-Ne prétends pas qu'un formulaire enregistre des données sur un serveur
-s'il n'existe pas de connexion réelle.
-Ne mets aucune clé API ou aucun mot de passe dans le code.
+Les formulaires doivent informer clairement les visiteurs
+des données qu'ils envoient.
+Ne place aucune clé API ni aucun mot de passe dans le site.
+
 Réponds uniquement avec le code HTML complet.
-N'utilise pas de balises Markdown autour du code.
+Pas de Markdown autour du code.
 """
 
 def ask_ai(messages, max_tokens=1200):
@@ -78,7 +88,7 @@ def ask_ai(messages, max_tokens=1200):
     )
 
     try:
-        with urllib.request.urlopen(request, timeout=120) as response:
+        with urllib.request.urlopen(request, timeout=180) as response:
             result = json.loads(response.read().decode("utf-8"))
 
         content = result["choices"][0]["message"]["content"]
@@ -101,13 +111,16 @@ def ask_ai(messages, max_tokens=1200):
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     histories.pop(update.effective_user.id, None)
     context.user_data["creating_site"] = False
+    context.user_data["site_images"] = []
+    context.user_data["site_description"] = ""
 
     await update.message.reply_text(
         "🤖 Bienvenue sur CyberBot AI !\n\n"
         "Je peux répondre à tes questions, analyser tes photos "
         "et créer des sites web.\n\n"
-        "🌐 /creersite - Créer un site web\n"
-        "❌ /annulersite - Annuler une création\n"
+        "🌐 /creersite - Créer un site\n"
+        "✅ /terminer - Générer le site\n"
+        "❌ /annulersite - Annuler\n"
         "📖 /help - Aide\n"
         "🧹 /reset - Nouvelle conversation"
     )
@@ -117,66 +130,95 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "🤖 CYBERBOT AI\n\n"
         "Envoie-moi un message ou une photo avec une question.\n\n"
-        "🌐 /creersite : créer un site web\n"
-        "❌ /annulersite : annuler une création\n"
-        "🧹 /reset : effacer la conversation\n\n"
-        "Pour créer un site, lance /creersite puis décris "
-        "le site que tu souhaites."
+        "🌐 /creersite : créer un site à partir de captures\n"
+        "✅ /terminer : lancer la création\n"
+        "❌ /annulersite : annuler\n"
+        "🧹 /reset : effacer la conversation"
     )
 
 
 async def reset(update: Update, context: ContextTypes.DEFAULT_TYPE):
     histories.pop(update.effective_user.id, None)
     context.user_data["creating_site"] = False
+    context.user_data["site_images"] = []
+    context.user_data["site_description"] = ""
+
     await update.message.reply_text("🧹 Conversation réinitialisée !")
 
 
 async def create_site(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["creating_site"] = True
+    context.user_data["site_images"] = []
+    context.user_data["site_description"] = ""
 
     await update.message.reply_text(
-        "🌐 Création de site activée !\n\n"
-        "Décris-moi le site que tu veux :\n"
-        "son nom, ses couleurs, ses pages, ses boutons "
-        "et ses fonctionnalités.\n\n"
-        "Je vais préparer ton fichier HTML.\n"
+        "🌐 MODE CRÉATION DE SITE ACTIVÉ !\n\n"
+        "Envoie-moi jusqu'à 6 captures d'écran du site modèle.\n"
+        "Tu peux aussi m'écrire des précisions.\n\n"
+        "Quand tu as terminé, envoie /terminer.\n"
         "Pour annuler : /annulersite"
     )
 
 
 async def cancel_site(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["creating_site"] = False
+    context.user_data["site_images"] = []
+    context.user_data["site_description"] = ""
+
     await update.message.reply_text("❌ Création de site annulée.")
 
 
-async def generate_site(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    request_text = update.message.text.strip()
-
-    if not request_text:
-        await update.message.reply_text("Décris le site que tu souhaites créer.")
-        return
-
-    if len(request_text) > 5000:
+async def finish_site(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not context.user_data.get("creating_site"):
         await update.message.reply_text(
-            "Ta description est trop longue. Résume-la en moins de 5 000 caractères."
+            "Lance d'abord /creersite pour commencer."
         )
         return
 
+    images = context.user_data.get("site_images", [])
+
+    if not images:
+        await update.message.reply_text(
+            "📷 Envoie au moins une capture d'écran avant /terminer."
+        )
+        return
+
+    description = context.user_data.get("site_description", "")
+
     context.user_data["creating_site"] = False
+
+    await update.message.reply_text(
+        "🎨 J'analyse tes captures et je prépare ton site. "
+        "Cela peut prendre quelques instants..."
+    )
 
     await context.bot.send_chat_action(
         chat_id=update.effective_chat.id,
         action=ChatAction.TYPING
     )
 
-    await update.message.reply_text(
-        "🎨 Je prépare ton site web. Cela peut prendre un petit moment..."
-    )
-
     try:
+        content = [{
+            "type": "text",
+            "text": (
+                "Reproduis le site montré dans toutes ces captures.\n"
+                "Respecte leur ordre d'envoi.\n"
+                "Voici les précisions de l'utilisateur : "
+                + (description if description else "Aucune précision supplémentaire.")
+            )
+        }]
+
+        for image_data in images:
+            content.append({
+                "type": "image_url",
+                "image_url": {
+                    "url": image_data
+                }
+            })
+
         messages = [
             {"role": "system", "content": SITE_PROMPT},
-            {"role": "user", "content": request_text}
+            {"role": "user", "content": content}
         ]
 
         html = await asyncio.to_thread(
@@ -186,8 +228,12 @@ async def generate_site(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
         html = html.strip()
-
-        html = re.sub(r"^```(?:html)?\s*", "", html, flags=re.IGNORECASE)
+        html = re.sub(
+            r"^```(?:html)?\s*",
+            "",
+            html,
+            flags=re.IGNORECASE
+        )
         html = re.sub(r"\s*```$", "", html)
 
         if "<html" not in html.lower() or "</html>" not in html.lower():
@@ -200,18 +246,25 @@ async def generate_site(update: Update, context: ContextTypes.DEFAULT_TYPE):
             document=file_data,
             filename="cyberbot_site.html",
             caption=(
-                "✅ Ton site a été créé !\n\n"
+                "✅ Ton site a été généré !\n\n"
                 "Télécharge le fichier HTML pour l'ouvrir.\n"
-                "La publication sur Internet sera ajoutée dans une prochaine étape."
+                "La publication automatique sur Internet "
+                "sera ajoutée ensuite."
             )
         )
 
     except Exception:
         logger.exception("Erreur pendant la création du site")
+
         await update.message.reply_text(
-            "⚠️ Je n'ai pas réussi à créer le site. "
-            "Réessaie avec une description plus simple."
+            "⚠️ Je n'ai pas réussi à générer ton site.\n"
+            "Le modèle gratuit utilisé ne prend peut-être pas "
+            "en charge les images, ou le service est indisponible."
         )
+
+    finally:
+        context.user_data["site_images"] = []
+        context.user_data["site_description"] = ""
 
 
 async def process_message(update, context, content):
@@ -239,6 +292,7 @@ async def process_message(update, context, content):
 
     except Exception:
         logger.exception("Erreur pendant la réponse IA")
+
         if history:
             history.pop()
 
@@ -250,7 +304,17 @@ async def process_message(update, context, content):
 
 async def chat(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if context.user_data.get("creating_site"):
-        await generate_site(update, context)
+        description = context.user_data.get("site_description", "")
+        new_text = update.message.text.strip()
+
+        context.user_data["site_description"] = (
+            description + "\n" + new_text
+        ).strip()
+
+        await update.message.reply_text(
+            "📝 Précision ajoutée ! "
+            "Tu peux envoyer d'autres captures ou /terminer."
+        )
         return
 
     await process_message(
@@ -265,6 +329,25 @@ async def photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         image_bytes = await telegram_file.download_as_bytearray()
         encoded = base64.b64encode(image_bytes).decode("utf-8")
+        image_data = f"data:image/jpeg;base64,{encoded}"
+
+        if context.user_data.get("creating_site"):
+            images = context.user_data.setdefault("site_images", [])
+
+            if len(images) >= 6:
+                await update.message.reply_text(
+                    "Tu as déjà envoyé 6 captures. "
+                    "Envoie /terminer pour créer ton site."
+                )
+                return
+
+            images.append(image_data)
+
+            await update.message.reply_text(
+                f"📸 Capture enregistrée ({len(images)}/6).\n"
+                "Tu peux envoyer une autre capture ou /terminer."
+            )
+            return
 
         content = [
             {
@@ -275,7 +358,7 @@ async def photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
             {
                 "type": "image_url",
                 "image_url": {
-                    "url": f"data:image/jpeg;base64,{encoded}"
+                    "url": image_data
                 }
             }
         ]
@@ -284,6 +367,7 @@ async def photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     except Exception:
         logger.exception("Erreur pendant l'analyse de la photo")
+
         await update.message.reply_text(
             "⚠️ Je n'ai pas réussi à lire cette photo. Réessaie."
         )
@@ -299,6 +383,7 @@ def main():
     app.add_handler(CommandHandler("help", help_command))
     app.add_handler(CommandHandler("reset", reset))
     app.add_handler(CommandHandler("creersite", create_site))
+    app.add_handler(CommandHandler("terminer", finish_site))
     app.add_handler(CommandHandler("annulersite", cancel_site))
 
     app.add_handler(MessageHandler(filters.PHOTO, photo))
